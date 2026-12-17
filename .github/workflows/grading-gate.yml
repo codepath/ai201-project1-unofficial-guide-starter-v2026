@@ -1,0 +1,46 @@
+name: Grading check
+
+# This workflow reviews nothing. It fails until someone with write access has
+# confirmed the change will not break AI grading, by adding the
+# `grading-checked` label. Branch protection on main requires this check before merge.
+# Modelled on university_courses_content's gatekeeper-gate.yml.
+#
+# Trigger note: `pull_request`, not `pull_request_target`. It attaches a check
+# to the PR head SHA, needs no secrets, and never checks out PR code.
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  grading-checked:
+    name: grading-checked
+    runs-on: ubuntu-latest
+    steps:
+      # New commits void an earlier confirmation, so a push while the label is on
+      # fails until someone removes and re-adds it.
+      - name: New commits need a fresh confirmation
+        if: ${{ github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'grading-checked') }}
+        run: |
+          echo "::error title=Grading confirmation is stale::New commits landed after 'grading-checked' was added. Remove the label and add it again once you have checked the new commits."
+          exit 1
+
+      - name: Require the grading-checked label
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'grading-checked') }}
+        run: |
+          echo "::error title=Grading not confirmed::This repo's files feed AI grading. Confirm this PR will not break it, then add the 'grading-checked' label."
+          echo ""
+          echo "Check before labelling: does this change a file, path, answer, or output"
+          echo "format that a grading rubric or the AI grader reads? If yes, confirm the"
+          echo "rubric owner has updated (or will update) the grader to match."
+          echo ""
+          echo "New commits void the label: remove it and add it again to re-confirm."
+          exit 1
+
+      - name: Result
+        run: |
+          echo "Passed: grading-checked present for ${{ github.event.pull_request.head.sha }}."
